@@ -45,7 +45,7 @@ function clonePage(doc: PDFDocument, leaf: PDFPageLeaf): PDFPageLeaf {
 }
 
 /** Deletes objects that nothing in the document refers to any more. */
-function collectGarbage(doc: PDFDocument) {
+export function collectGarbage(doc: PDFDocument) {
   const { context } = doc
   const reached = new Set<PDFRef>()
   const queue: (PDFObject | undefined)[] = [context.trailerInfo.Root, context.trailerInfo.Info]

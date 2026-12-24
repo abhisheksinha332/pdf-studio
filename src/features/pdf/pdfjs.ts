@@ -21,13 +21,10 @@ export function hasPdfHeader(bytes: Uint8Array): boolean {
   return head.includes('%PDF-')
 }
 
-export async function openPdf(
-  bytes: Uint8Array,
-  requestPassword: (wasIncorrect: boolean) => Promise<string | null>,
-): Promise<PDFDocumentProxy> {
-  if (!hasPdfHeader(bytes)) throw new DocumentError('This file is not a PDF.')
+/** Starts loading a PDF with the local PDF.js assets. */
+export function loadPdf(bytes: Uint8Array) {
   // PDF.js transfers the buffer to its worker, so it gets a copy.
-  const task = pdfjs.getDocument({
+  return pdfjs.getDocument({
     data: bytes.slice(),
     cMapUrl: assetUrl('cmaps'),
     cMapPacked: true,
@@ -36,6 +33,14 @@ export async function openPdf(
     iccUrl: assetUrl('iccs'),
     enableXfa: false,
   })
+}
+
+export async function openPdf(
+  bytes: Uint8Array,
+  requestPassword: (wasIncorrect: boolean) => Promise<string | null>,
+): Promise<PDFDocumentProxy> {
+  if (!hasPdfHeader(bytes)) throw new DocumentError('This file is not a PDF.')
+  const task = loadPdf(bytes)
   let cancelled = false
   task.onPassword = (updatePassword: (password: string) => void, reason: number) => {
     void requestPassword(reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD).then(

@@ -52,6 +52,7 @@ export interface UiState {
   editingPageId: string | null
   stamp: PendingStamp | null
   signatureDialogOpen: boolean
+  compressOpen: boolean
   busy: { message: string; progress?: number } | null
   passwordRequest: { wasIncorrect: boolean; resolve: (password: string | null) => void } | null
 
@@ -109,6 +110,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   editingPageId: null,
   stamp: null,
   signatureDialogOpen: false,
+  compressOpen: false,
   busy: null,
   passwordRequest: null,
 

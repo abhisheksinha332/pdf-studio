@@ -4,6 +4,7 @@ import {
   CircleDot,
   Download,
   EllipsisVertical,
+  FileArchive,
   FilePlus,
   FolderOpen,
   LoaderCircle,
@@ -162,6 +163,7 @@ export function TopBar({ onOpen }: { onOpen: () => void }) {
           <IconButton icon={SaveAll} label="Save As" onClick={() => void saveAs()} />
           <IconButton icon={Download} label="Download" showLabel onClick={() => void download()} />
           <IconButton icon={Printer} label="Print" onClick={() => void print()} />
+          <IconButton icon={FileArchive} label="Compress PDF" showLabel onClick={() => useUiStore.getState().set({ compressOpen: true })} />
           <span className="mx-1 h-6 w-px bg-slate-200 dark:bg-slate-700" />
           <IconButton icon={Undo2} label="Undo" disabled={!canUndo} onClick={() => useEditorStore.getState().undo()} />
           <IconButton icon={Redo2} label="Redo" disabled={!canRedo} onClick={() => useEditorStore.getState().redo()} />

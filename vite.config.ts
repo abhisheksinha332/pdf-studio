@@ -35,9 +35,12 @@ function cspPlugin(): Plugin {
 export default defineConfig({
   plugins: [react(), tailwindcss(), cspPlugin()],
   build: { chunkSizeWarningLimit: 1400 },
+  worker: { format: 'es' },
   // These are imported lazily; without pre-bundling, the dev server reloads mid-session.
+  // The JPEG codec is excluded so that it can find its WebAssembly files next to itself.
   optimizeDeps: {
-    include: ['pdf-lib', '@pdf-lib/fontkit', 'pdfjs-dist/legacy/build/pdf.mjs'],
+    include: ['pdf-lib', '@pdf-lib/fontkit', 'fflate', 'pdfjs-dist/legacy/build/pdf.mjs'],
+    exclude: ['@jsquash/jpeg'],
   },
   test: {
     environment: 'jsdom',

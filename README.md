@@ -42,6 +42,7 @@ To use an installed browser instead, set `PW_CHANNEL` to `msedge` or `chrome`.
 - Select, multi-select, move, resize, rotate, duplicate, copy and paste, delete
 - Add, delete, duplicate, rotate and reorder pages; export all or selected pages
 - Undo and redo, auto-save, recent documents, light and dark themes
+- Compress PDF at three levels, with preview and actual file sizes
 
 A signature here is a picture. It is **not** a cryptographic digital signature.
 
@@ -69,7 +70,7 @@ Use Command instead of Ctrl on macOS.
 src/
   app/          shell and error boundary
   components/   layout, sidebar, editor, properties, dialogs
-  features/     pdf, annotations, text, history, autosave, export, signatures
+  features/     pdf, annotations, text, history, autosave, export, signatures, compress
   services/     workflows: open, restore, save, export, selection actions
   stores/       Zustand: document and history, tools and view, save status
   utils/        coordinate conversion and geometry
@@ -83,6 +84,7 @@ src/
 | `pdf-lib`, `@pdf-lib/fontkit`  | Write the exported PDF, embed Unicode fonts      |
 | `zustand`                      | State                                            |
 | `dexie`                        | IndexedDB sessions and saved signatures          |
+| `@jsquash/jpeg`, `fflate`        | Image and stream compression                     |
 | `dejavu-fonts-ttf`             | The same fonts on screen and in the export       |
 
 **Rendering.** Each page is a PDF.js canvas, an optional text layer and a Konva stage. Only pages
@@ -133,6 +135,51 @@ them as part of the page; they are not editable objects again. To keep editing, 
 document from the recent list.
 
 Deleted or unselected pages are removed from the exported file, not merely hidden.
+
+## Compress PDF
+
+**Compress PDF** in the toolbar makes a smaller copy of the document, including your edits. It runs
+in a Web Worker on your device; there is no backend. The open document and its undo history are not
+changed. An unedited document is compressed from the file you opened; an edited one is compressed
+from the same PDF that **Download** would produce, and the reduction is measured against that.
+
+| Level            | Images downsampled above | JPEG quality | Lossless photos become JPEG |
+| ---------------- | ------------------------ | ------------ | --------------------------- |
+| Low              | 300 DPI                  | 90           | No                          |
+| Medium (default) | 150 DPI                  | 78           | Yes                         |
+| High             | 110 DPI                  | 60           | Yes                         |
+
+The settings are in `src/features/compress/levels.ts`. Results depend entirely on the file: image-heavy
+PDFs can shrink a lot, while text-only or already optimised PDFs may not shrink at all. In that case
+the dialog says so and offers no download.
+
+**Engine.** `pdf-lib` edits the PDF's objects in place (pages are never rasterised), MozJPEG
+(`@jsquash/jpeg`, WebAssembly) recompresses images, and `fflate` handles lossless streams.
+Ghostscript and MuPDF were not used because of their AGPL licence; qpdf cannot downsample images.
+
+Done at every level:
+
+- Removal of unreferenced objects, thumbnails and editor private data
+- Merging of identical images, forms, font programs and colour profiles
+- Lossless recompression of streams, and compressed object streams
+- Downsampling by the largest size each image is actually drawn at; aspect ratio is kept
+- Soft masks (transparency) stay lossless; line art and screenshots are not converted to JPEG
+- Medium and High also remove XMP metadata attached to pages and images (document metadata stays)
+
+Before a result is offered, PDF.js reopens it and compares page count, page sizes, rotation, text
+and annotations with the input. A mismatch discards it. This does not compare pixels, so check the
+preview, especially after High.
+
+Not done:
+
+- CMYK, indexed, spot-colour, 1-bit, JPEG 2000, JBIG2, fax and colour-keyed images are left as they are
+- Images used in patterns, soft-mask groups or Type 3 fonts are not downsampled
+- Inline images are not recompressed, and existing fonts are not subset or removed
+- Encrypted and password-protected PDFs cannot be compressed
+- Compression invalidates digital signatures (the dialog warns) and removes "fast web view"
+  linearisation
+- PDF/A or PDF/UA conformance of the output is not checked
+- The file is held in memory several times over while compressing, so very large files may fail
 
 ## Browser compatibility
 

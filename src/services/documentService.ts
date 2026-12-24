@@ -154,6 +154,7 @@ function install(
   fileHandle = handle
   autosaver.reset()
   useUiStore.getState().set({
+    compressOpen: false,
     editingId: null,
     stamp: null,
     tool: 'select',
@@ -318,6 +319,7 @@ export async function closeDocument(): Promise<void> {
   if (!(await leaveCurrent())) return
   const pdf = useEditorStore.getState().session?.pdf
   useEditorStore.getState().close()
+  useUiStore.getState().set({ compressOpen: false })
   void pdf?.loadingTask.destroy()
   sourceBytes = null
   fileHandle = undefined
@@ -341,6 +343,26 @@ async function buildPdf(pageIds?: string[]): Promise<Uint8Array> {
   })
   warnings.forEach((warning) => toast.warning(warning))
   return bytes
+}
+
+/** Size of the PDF that was opened, or null for documents made of blank pages. */
+export const originalFileSize = (): number | null => sourceBytes?.length ?? null
+
+/**
+ * The PDF that compression starts from: the opened file itself while it is unedited,
+ * otherwise a fresh export containing the current edits. Nothing in the session changes.
+ */
+export async function prepareForCompression(): Promise<{ bytes: Uint8Array; edited: boolean }> {
+  commitPendingInput()
+  const { session, doc } = useEditorStore.getState()
+  if (!session || !doc) throw new Error('No document is open.')
+  const untouched =
+    !session.exportBlocker &&
+    doc.pages.length === session.pdf?.numPages &&
+    doc.pages.every((page, i) => page.source === i && page.rotation === 0) &&
+    Object.values(doc.annotations).every((list) => !list.length)
+  if (untouched && sourceBytes) return { bytes: sourceBytes, edited: false }
+  return { bytes: await buildPdf(), edited: true }
 }
 
 async function exporting(task: () => Promise<void>) {

@@ -5,6 +5,7 @@ import { Toaster, toast } from 'sonner'
 import { BottomBar } from '../components/layout/BottomBar'
 import { TopBar } from '../components/layout/TopBar'
 import { WelcomeScreen } from '../components/layout/WelcomeScreen'
+import { CompressDialog } from '../components/dialogs/CompressDialog'
 import { PasswordDialog } from '../components/dialogs/PasswordDialog'
 import { SignatureDialog } from '../components/dialogs/SignatureDialog'
 import { Workspace } from '../components/editor/Workspace'
@@ -25,6 +26,7 @@ export function App() {
   const busy = useUiStore((s) => s.busy)
   const leftOpen = useUiStore((s) => s.leftOpen)
   const rightOpen = useUiStore((s) => s.rightOpen)
+  const compressOpen = useUiStore((s) => s.compressOpen)
   const fileInput = useRef<HTMLInputElement>(null)
   const imageInput = useRef<HTMLInputElement>(null)
   const [restoring, setRestoring] = useState(true)
@@ -133,6 +135,7 @@ export function App() {
       )}
       <PasswordDialog />
       <SignatureDialog />
+      {compressOpen && sessionId && <CompressDialog key={sessionId} />}
       <Toaster theme={theme} position="bottom-center" richColors closeButton />
     </div>
   )

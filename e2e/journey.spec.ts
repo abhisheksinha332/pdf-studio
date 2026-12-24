@@ -376,6 +376,124 @@ test('moves several objects as one step and resizes with the handles', async ({ 
   expect(Math.abs(now.square[2] - now.square[0] - x(0.3))).toBeLessThan(8)
 })
 
+/** One text page plus one page holding a large, noisy photograph. */
+async function photoPdf(page: Page, path: string) {
+  const dataUrl = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 2400
+    canvas.height = 1800
+    const context = canvas.getContext('2d')!
+    const image = context.createImageData(canvas.width, canvas.height)
+    for (let i = 0, seed = 1; i < image.data.length; i += 4) {
+      seed = (seed * 48271) % 2147483647
+      const x = (i / 4) % canvas.width
+      const y = Math.floor(i / 4 / canvas.width)
+      const grain = (seed % 17) - 8
+      image.data.set([128 + 90 * Math.sin(x / 170) + grain, 128 + 90 * Math.cos(y / 130) + grain, 140 + grain, 255], i)
+    }
+    context.putImageData(image, 0, 0)
+    return canvas.toDataURL('image/jpeg', 0.95)
+  })
+  const doc = await PDFDocument.create()
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  doc.addPage([595, 842]).drawText('Searchable heading', { x: 60, y: 780, size: 28, font })
+  doc.addPage([595, 842]).drawImage(await doc.embedJpg(dataUrl), { x: 40, y: 300, width: 500, height: 375 })
+  await writeFile(path, await doc.save())
+  return path
+}
+
+async function compress(page: Page, level: RegExp) {
+  await page.getByRole('button', { name: 'Compress PDF' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Compress PDF' })
+  await dialog.getByRole('radio', { name: level }).check()
+  await dialog.getByRole('button', { name: 'Start compression' }).click()
+  await expect(dialog.getByTestId('compress-results')).toBeVisible({ timeout: 60_000 })
+  return dialog
+}
+
+async function saveCompressed(page: Page, path: string) {
+  const pending = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download compressed PDF' }).click()
+  const download = await pending
+  expect(download.suggestedFilename()).toBe('photo-compressed.pdf')
+  await download.saveAs(path)
+  const bytes = await readFile(path)
+  const pdf = await getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise
+  const first = await pdf.getPage(1)
+  return {
+    size: bytes.length,
+    pages: pdf.numPages,
+    text: (await first.getTextContent()).items.map((i) => ('str' in i ? i.str : '')).join(' '),
+    annotations: (await first.getAnnotations()).map((a) => a.subtype),
+  }
+}
+
+test('compresses an uploaded and an edited PDF without changing the session', async ({ page }, info) => {
+  const source = await photoPdf(page, info.outputPath('photo.pdf'))
+  const sourceSize = (await readFile(source)).length
+  await open(page, source)
+
+  // An untouched document is compressed from the original file.
+  const sizes: number[] = []
+  for (const level of [/high quality/, /balanced/, /smallest file/]) {
+    const dialog = await compress(page, level)
+    await expect(dialog.getByTestId('compress-results')).toContainText('Original size')
+    await expect(dialog.getByTestId('compress-results')).toContainText(/Reduction\d+\.\d%/)
+    const result = await saveCompressed(page, info.outputPath(`level-${sizes.length}.pdf`))
+    expect(result).toMatchObject({ pages: 2, text: 'Searchable heading' })
+    sizes.push(result.size)
+    await dialog.getByRole('button', { name: 'Close' }).click()
+  }
+  info.annotations.push({ type: 'sizes', description: `${sourceSize} -> ${sizes.join(' / ')}` })
+  console.log(`Photo PDF: ${sourceSize} bytes -> low/medium/high ${sizes.join(' / ')}`)
+  expect(sizes[0]).toBeLessThan(sourceSize)
+  expect(sizes[1]).toBeLessThan(sizes[0])
+  expect(sizes[2]).toBeLessThan(sizes[1])
+
+  await tool(page, 'Pencil')
+  await drag(page, [0.2, 0.2], [0.6, 0.2])
+  const dialog = await compress(page, /balanced/)
+  await expect(dialog.getByTestId('compress-results')).toContainText('Current PDF with your edits')
+  await info.attach('results', { body: await page.screenshot(), contentType: 'image/png' })
+
+  await dialog.getByRole('button', { name: 'Preview compressed PDF' }).click()
+  await dialog.getByRole('button', { name: 'Next preview page' }).click()
+  await expect(dialog.getByText('Page 2 of 2')).toBeVisible()
+  await expect(dialog.locator('canvas[data-rendered]')).toBeVisible()
+  await info.attach('preview', { body: await page.screenshot(), contentType: 'image/png' })
+
+  const edited = await saveCompressed(page, info.outputPath('edited-compressed.pdf'))
+  expect(edited).toMatchObject({ pages: 2, text: 'Searchable heading', annotations: ['Ink'] })
+  await dialog.getByRole('button', { name: 'Close' }).click()
+
+  // The session still has the editable stroke, its undo step and the full-quality export.
+  await expect(layer(page)).toHaveAttribute('data-annotation-count', '1')
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled()
+  const [full] = await downloadPdf(page, info.outputPath('full.pdf'))
+  expect(full.annotations).toHaveLength(1)
+  expect((await readFile(info.outputPath('full.pdf'))).length).toBeGreaterThan(edited.size)
+})
+
+test('cancels compression and reports when a file cannot be made smaller', async ({ page }, info) => {
+  await open(page, await photoPdf(page, info.outputPath('photo.pdf')))
+  await page.getByRole('button', { name: 'Compress PDF' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Compress PDF' })
+  await dialog.getByRole('button', { name: 'Start compression' }).click()
+  await dialog.getByRole('button', { name: 'Cancel compression' }).click()
+  await expect(dialog.getByRole('button', { name: 'Start compression' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  // A file with no images, already written with object streams, has nothing left to give.
+  const doc = await PDFDocument.create()
+  doc.addPage()
+  const path = info.outputPath('tiny.pdf')
+  await writeFile(path, await doc.save())
+  await open(page, path)
+  const results = await compress(page, /balanced/)
+  await expect(results).toContainText('did not reduce the size')
+  await expect(results.getByRole('button', { name: 'Download compressed PDF' })).toHaveCount(0)
+})
+
 test('rejects invalid files', async ({ page }, info) => {
   const broken = info.outputPath('broken.pdf')
   await writeFile(broken, 'this is not a pdf')
@@ -407,5 +525,10 @@ test('asks for a password and explains that encrypted files cannot be exported',
   await expect(page.getByRole('alert')).toContainText('encrypted')
   await page.getByRole('button', { name: 'Download', exact: true }).click()
   await expect(page.locator('[data-sonner-toast]')).toContainText('encrypted')
+
+  await page.getByRole('button', { name: 'Compress PDF' }).click()
+  const compressDialog = page.getByRole('dialog', { name: 'Compress PDF' })
+  await expect(compressDialog).toContainText('cannot be compressed')
+  await expect(compressDialog.getByRole('button', { name: 'Start compression' })).toBeDisabled()
   problems.length = 0
 })
