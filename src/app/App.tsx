@@ -44,14 +44,23 @@ export function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark')
   }, [theme])
-  // The properties panel would cover the page in a narrow window.
+  // Keep side panels closed initially when they would cover most of a phone screen.
   useEffect(() => {
     const narrow = window.matchMedia('(max-width: 1023px)')
+    const phone = window.matchMedia('(max-width: 767px)')
     const collapse = () => {
-      if (narrow.matches) useUiStore.getState().set({ rightOpen: false })
+      const patch: { leftOpen?: boolean; rightOpen?: boolean } = {}
+      if (narrow.matches) patch.rightOpen = false
+      if (phone.matches) patch.leftOpen = false
+      if (Object.keys(patch).length) useUiStore.getState().set(patch)
     }
+    collapse()
     narrow.addEventListener('change', collapse)
-    return () => narrow.removeEventListener('change', collapse)
+    phone.addEventListener('change', collapse)
+    return () => {
+      narrow.removeEventListener('change', collapse)
+      phone.removeEventListener('change', collapse)
+    }
   }, [])
 
   const { getRootProps, isDragActive } = useDropzone({
