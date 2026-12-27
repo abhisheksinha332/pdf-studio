@@ -16,7 +16,6 @@ test-results
 playwright-report
 android/local.properties
 android/.gradle
-android/**/build
 android/hs_err_pid*.log
 android/app/src/main/assets/public
 .android-sdk

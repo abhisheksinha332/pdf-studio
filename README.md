@@ -34,10 +34,11 @@ npm run android:apk
 ```
 
 The debug APK is written locally to `android/app/build/outputs/apk/debug/PDF Studio.apk` after
-generating it with the command above. It is not stored in the repository, so it cannot be
-downloaded from this page. Android Studio can also open the generated `android/` project. The
-debug APK is for local installation and testing; a signed release build is needed for store
-distribution.
+generating it with the command above. To download a published build, use
+[Download the latest Android APK](https://github.com/abhisheksinha332/pdf-studio/releases/latest/download/PDF%20Studio.apk).
+Publishing a GitHub Release builds the APK and attaches it automatically. Android Studio can also
+open the generated `android/` project. The debug APK is for local installation and testing; a
+signed release build is needed for store distribution.
 
 ## Checks and tests
 
