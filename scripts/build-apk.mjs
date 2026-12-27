@@ -68,8 +68,8 @@ if (!existsSync(androidDir)) {
 run('Copy the web app into Android', process.execPath, [capCli, 'sync', 'android'])
 run(
   'Build the debug APK',
-  onWindows ? process.env.ComSpec ?? 'cmd.exe' : './gradlew',
-  onWindows ? ['/d', '/s', '/c', 'gradlew.bat assembleDebug'] : ['assembleDebug'],
+  onWindows ? process.env.ComSpec ?? 'cmd.exe' : 'bash',
+  onWindows ? ['/d', '/s', '/c', 'gradlew.bat assembleDebug'] : ['./gradlew', 'assembleDebug'],
   androidDir,
 )
 const apkSource = fileURLToPath(new URL('../android/app/build/outputs/apk/debug/app-debug.apk', import.meta.url))
