@@ -6,7 +6,7 @@ backend, and the production build's Content Security Policy blocks connections t
 
 ## Prerequisites
 
-- Node.js 22.13 or newer (developed with 24.11)
+- Node.js 24 or newer
 - npm
 
 ## Install and run
