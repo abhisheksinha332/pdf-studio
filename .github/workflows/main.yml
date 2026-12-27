@@ -65,10 +65,12 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
             release_tag="$GITHUB_REF_NAME"
           else
-            release_tag="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')"
-            if [[ -z "$release_tag" ]]; then
-              echo "::warning::No published stable GitHub Release exists; skipping APK attachment."
-              exit 0
+            release_tag="latest"
+            if ! gh release view "$release_tag" >/dev/null 2>&1; then
+              gh release create "$release_tag" \
+                --target "$GITHUB_SHA" \
+                --title "Latest Android APK" \
+                --notes "Automatically updated with the latest APK built from master."
             fi
           fi
 
