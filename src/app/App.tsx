@@ -1,5 +1,6 @@
 /** Layout shell: wires file input, drag and drop, auto-save and shortcuts together. */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import { useDropzone } from 'react-dropzone'
 import { Toaster, toast } from 'sonner'
 import { BottomBar } from '../components/layout/BottomBar'
@@ -17,7 +18,28 @@ import { openFile, requestOpen, restoreLastSession, startAutosave } from '../ser
 import { useEditorStore } from '../stores/editorStore'
 import { useUiStore } from '../stores/uiStore'
 
-let restoreStarted = false
+interface PdfIntentPlugin {
+  getPendingPdf(): Promise<{ path?: string; name?: string }>
+  removeImportedPdf(options: { path: string }): Promise<void>
+}
+
+const PdfIntent = registerPlugin<PdfIntentPlugin>('PdfIntent')
+let startupPromise: Promise<void> | undefined
+
+async function openPendingPdf(): Promise<boolean> {
+  if (Capacitor.getPlatform() !== 'android') return false
+  const { path, name } = await PdfIntent.getPendingPdf()
+  if (!path || !name) return false
+  try {
+    const response = await fetch(Capacitor.convertFileSrc(path))
+    if (!response.ok) throw new Error('PDF Studio could not read the selected PDF.')
+    const file = new File([await response.arrayBuffer()], name, { type: 'application/pdf' })
+    await openFile(file)
+  } finally {
+    await PdfIntent.removeImportedPdf({ path }).catch(() => undefined)
+  }
+  return true
+}
 
 export function App() {
   const sessionId = useEditorStore((s) => s.session?.sessionId)
@@ -37,9 +59,29 @@ export function App() {
 
   useEffect(() => startAutosave(), [])
   useEffect(() => {
-    if (restoreStarted) return
-    restoreStarted = true
-    void restoreLastSession().finally(() => setRestoring(false))
+    let mounted = true
+    const handleOpenIntent = () => {
+      const openWhenReady = startupPromise?.then(() => openPendingPdf()) ?? openPendingPdf()
+      void openWhenReady.catch((error: unknown) => {
+        toast.error(error instanceof Error ? error.message : 'The PDF could not be opened.')
+      })
+    }
+    window.addEventListener('pdfStudioOpenIntent', handleOpenIntent)
+    startupPromise ??= (async () => {
+      try {
+        if (await openPendingPdf()) return
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'The PDF could not be opened.')
+      }
+      await restoreLastSession()
+    })()
+    void startupPromise.finally(() => {
+      if (mounted) setRestoring(false)
+    })
+    return () => {
+      mounted = false
+      window.removeEventListener('pdfStudioOpenIntent', handleOpenIntent)
+    }
   }, [])
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark')
