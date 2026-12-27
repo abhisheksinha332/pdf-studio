@@ -141,7 +141,10 @@ export function CompressDialog() {
 
   const download = (result: CompressionResult) => {
     try {
-      downloadPdf(result.bytes, fileName.replace(/(\.pdf)?$/i, '-compressed.pdf'))
+      void downloadPdf(result.bytes, fileName.replace(/(\.pdf)?$/i, '-compressed.pdf')).catch((error) => {
+        console.error(error)
+        toast.error('The download failed. Please try again.')
+      })
     } catch (error) {
       console.error(error)
       toast.error('The download failed. Please try again.')

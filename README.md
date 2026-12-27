@@ -20,6 +20,26 @@ npm run preview    # serve the production build
 
 `predev` and `prebuild` copy the PDF.js character maps, fonts and decoders into `public/pdfjs/`.
 
+## Android APK
+
+The Android app packages the same React editor locally with Capacitor. PDFs are opened with the
+Android file picker. Save, Download and compressed PDF exports open the Android share sheet so a
+PDF can be saved to device storage or sent to another app.
+
+Install Android Studio with Android SDK Platform 37 and JDK 21, then run:
+
+```bash
+npm ci
+npm run android:apk
+```
+
+The debug APK is written locally to `android/app/build/outputs/apk/debug/PDF Studio.apk` after
+generating it with the command above. To download a published build, use
+[Download the latest Android APK](https://github.com/abhisheksinha332/pdf-studio/releases/latest/download/PDF%20Studio.apk).
+Publishing a GitHub Release builds the APK and attaches it automatically. Android Studio can also
+open the generated `android/` project. The debug APK is for local installation and testing; a
+signed release build is needed for store distribution.
+
 ## Checks and tests
 
 ```bash

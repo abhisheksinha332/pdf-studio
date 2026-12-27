@@ -1,6 +1,7 @@
 /** Application workflows: open, restore, close, auto-save, save, export and print. */
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { toast } from 'sonner'
+import { Capacitor } from '@capacitor/core'
 import { AutoSaver, describeSaveError } from '../features/autosave/AutoSaver'
 import { db } from '../features/autosave/db'
 import { readSession, writeSession } from '../features/autosave/sessions'
@@ -310,9 +311,13 @@ export function restoreLastSession(): Promise<boolean> {
 }
 
 export async function downloadStoredOriginal(id: string, name: string) {
-  const file = await db.files.get(id)
-  if (file?.bytes) downloadPdf(file.bytes, name)
-  else toast.error('No original PDF is stored for this document.')
+  try {
+    const file = await db.files.get(id)
+    if (file?.bytes) await downloadPdf(file.bytes, name)
+    else toast.error('No original PDF is stored for this document.')
+  } catch (error) {
+    report(error, 'The PDF could not be downloaded.')
+  }
 }
 
 export async function closeDocument(): Promise<void> {
@@ -378,7 +383,7 @@ export function download(pageIds?: string[]): Promise<void> {
   return exporting(async () => {
     const { session } = useEditorStore.getState()
     const name = session?.name ?? 'document.pdf'
-    downloadPdf(
+    await downloadPdf(
       await buildPdf(pageIds),
       pageIds ? name.replace(/(\.pdf)?$/i, '-pages.pdf') : name,
     )
@@ -386,7 +391,14 @@ export function download(pageIds?: string[]): Promise<void> {
 }
 
 export function print(): Promise<void> {
-  return exporting(async () => printPdf(await buildPdf()))
+  return exporting(async () => {
+    const bytes = await buildPdf()
+    if (Capacitor.isNativePlatform()) {
+      await downloadPdf(bytes, useEditorStore.getState().session?.name ?? 'document.pdf')
+    } else {
+      printPdf(bytes)
+    }
+  })
 }
 
 async function writeAndRemember(handle: FileSystemFileHandle) {
@@ -405,6 +417,10 @@ export async function saveAs(): Promise<void> {
     return
   }
   try {
+    if (Capacitor.isNativePlatform()) {
+      await exporting(async () => downloadPdf(await buildPdf(), session.name))
+      return
+    }
     if (pickers().showSaveFilePicker) {
       // The picker must open while the click or key press is still "active".
       const handle = await pickSaveTarget(session.name)
@@ -433,6 +449,8 @@ export async function save(): Promise<void> {
       else toast.error('Permission to write the file was not granted. Use Save As or Download.')
     } else if (pickers().showSaveFilePicker) {
       await saveAs()
+    } else if (Capacitor.isNativePlatform()) {
+      await download()
     } else {
       await download()
       toast.info('This browser cannot write to files directly, so a copy was downloaded.')
