@@ -110,6 +110,7 @@ export default function AnnotationLayer({ pageId, geometry, annotations }: Props
   const highlightLayerRef = useRef<Konva.Layer>(null)
   const transformerRef = useRef<Konva.Transformer>(null)
   const gesture = useRef<Gesture | null>(null)
+  const pinching = useRef(false)
   const transforms = useRef(new Map<string, NodeTransform>())
 
   const [draft, setDraft] = useState<Gesture | null>(null)
@@ -169,6 +170,7 @@ export default function AnnotationLayer({ pageId, geometry, annotations }: Props
   }
 
   const move = (event: PointerEvent) => {
+    if (pinching.current) return
     const state = gesture.current
     if (!state) return
     const point = toPage(event)
@@ -280,6 +282,7 @@ export default function AnnotationLayer({ pageId, geometry, annotations }: Props
   }
 
   const finish = () => {
+    if (pinching.current) return
     const state = gesture.current
     if (!state) return
     gesture.current = null
@@ -327,18 +330,29 @@ export default function AnnotationLayer({ pageId, geometry, annotations }: Props
   useEffect(() => {
     const onMove = (event: PointerEvent) => handlers.current.move(event)
     const onUp = () => handlers.current.finish()
+    const onPinchState = (event: Event) => {
+      const active = (event as CustomEvent<{ active: boolean }>).detail.active
+      pinching.current = active
+      if (active) {
+        gesture.current = null
+        setDraft(null)
+      }
+    }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
+    window.addEventListener('pdfStudioPinchState', onPinchState)
     return () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
+      window.removeEventListener('pdfStudioPinchState', onPinchState)
     }
   }, [])
 
   const onPointerDown = (event: Konva.KonvaEventObject<PointerEvent>) => {
     const native = event.evt
+    if (pinching.current || (native.pointerType === 'touch' && !native.isPrimary)) return
     if (native.button > 0 || passive) return
     const editor = useEditorStore.getState()
     const ui = useUiStore.getState()

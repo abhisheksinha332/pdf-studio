@@ -25,7 +25,8 @@ export function Workspace() {
   const tool = useUiStore((s) => s.tool)
 
   const ref = useRef<HTMLDivElement>(null)
-  const anchor = useRef({ x: 0.5, y: 0 })
+  const anchor = useRef({ x: 0.5, y: 0, viewportX: 0.5, viewportY: 0.5 })
+  const pinch = useRef<{ distance: number; zoom: number } | null>(null)
   const ignoreScrollUntil = useRef(0)
 
   // The page whose size decides "fit page"; "fit width" uses the widest page.
@@ -61,8 +62,8 @@ export function Workspace() {
   useLayoutEffect(() => {
     const element = ref.current
     if (!element) return
-    element.scrollTop = anchor.current.y * element.scrollHeight - element.clientHeight / 2
-    element.scrollLeft = anchor.current.x * element.scrollWidth - element.clientWidth / 2
+    element.scrollTop = anchor.current.y * element.scrollHeight - element.clientHeight * anchor.current.viewportY
+    element.scrollLeft = anchor.current.x * element.scrollWidth - element.clientWidth * anchor.current.viewportX
   }, [zoom])
 
   useEffect(() => {
@@ -88,6 +89,8 @@ export function Workspace() {
     anchor.current = {
       x: (element.scrollLeft + element.clientWidth / 2) / element.scrollWidth,
       y: element.scrollTop ? (element.scrollTop + element.clientHeight / 2) / element.scrollHeight : 0,
+      viewportX: 0.5,
+      viewportY: 0.5,
     }
     if (Date.now() < ignoreScrollUntil.current) return
     const line = element.scrollTop + element.clientHeight * 0.4
@@ -98,6 +101,68 @@ export function Workspace() {
     }
     if (visible && useUiStore.getState().viewMode === 'continuous') {
       useEditorStore.getState().setCurrentPage(visible)
+    }
+  }, [])
+
+  // Android WebView does not route finger pinches through wheel events. Handle two
+  // touches here while leaving one-finger scrolling and drawing to their existing handlers.
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+
+    const setPinching = (active: boolean) => {
+      window.dispatchEvent(new CustomEvent('pdfStudioPinchState', { detail: { active } }))
+    }
+    const distanceBetween = (touches: TouchList) =>
+      Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY)
+    const startPinch = (touches: TouchList) => {
+      const distance = distanceBetween(touches)
+      if (distance <= 0) return
+      pinch.current = { distance, zoom: useUiStore.getState().zoom }
+      setPinching(true)
+    }
+    const onTouchStart = (event: TouchEvent) => {
+      if (event.touches.length < 2) return
+      event.preventDefault()
+      if (!pinch.current) startPinch(event.touches)
+    }
+    const onTouchMove = (event: TouchEvent) => {
+      if (event.touches.length < 2) return
+      event.preventDefault()
+      if (!pinch.current) startPinch(event.touches)
+      const state = pinch.current
+      if (!state) return
+
+      const first = event.touches[0]
+      const second = event.touches[1]
+      const rect = element.getBoundingClientRect()
+      const localX = (first.clientX + second.clientX) / 2 - rect.left
+      const localY = (first.clientY + second.clientY) / 2 - rect.top
+      anchor.current = {
+        x: (element.scrollLeft + localX) / element.scrollWidth,
+        y: (element.scrollTop + localY) / element.scrollHeight,
+        viewportX: localX / element.clientWidth,
+        viewportY: localY / element.clientHeight,
+      }
+      useUiStore.getState().setZoom(state.zoom * (distanceBetween(event.touches) / state.distance))
+    }
+    const endPinch = (event: TouchEvent) => {
+      if (!pinch.current || event.touches.length >= 2) return
+      pinch.current = null
+      setPinching(false)
+    }
+
+    element.addEventListener('touchstart', onTouchStart, { passive: false })
+    element.addEventListener('touchmove', onTouchMove, { passive: false })
+    element.addEventListener('touchend', endPinch, { passive: true })
+    element.addEventListener('touchcancel', endPinch, { passive: true })
+    return () => {
+      element.removeEventListener('touchstart', onTouchStart)
+      element.removeEventListener('touchmove', onTouchMove)
+      element.removeEventListener('touchend', endPinch)
+      element.removeEventListener('touchcancel', endPinch)
+      if (pinch.current) setPinching(false)
+      pinch.current = null
     }
   }, [])
 
@@ -158,6 +223,7 @@ export function Workspace() {
       data-testid="workspace"
       onScroll={onScroll}
       onPointerDown={onPan}
+      style={{ touchAction: 'pan-x pan-y' }}
       className={`relative min-h-0 min-w-0 flex-1 overflow-auto bg-slate-200 [scrollbar-gutter:stable] dark:bg-slate-950 ${
         tool === 'pan' ? 'cursor-grab active:cursor-grabbing' : ''
       }`}
